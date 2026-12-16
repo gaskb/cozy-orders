@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS order_items (
     order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
     product_key TEXT NOT NULL,
     product_label TEXT NOT NULL,
+    unit_price_cents INTEGER,
     created_by TEXT NOT NULL,
     created_at TEXT NOT NULL,
     UNIQUE(order_id, product_key)
@@ -107,9 +108,15 @@ async def get_connection(db_path: Optional[Path] = None) -> AsyncIterator[aiosql
 
 
 async def init_db(db_path: Optional[Path] = None) -> None:
-    """Initialize SQLite schema and WAL mode."""
+    """Initialize SQLite schema, WAL mode, and idempotent column migrations."""
     async with get_connection(db_path) as conn:
         await conn.executescript(SCHEMA_SQL)
+        cur = await conn.execute("PRAGMA table_info(order_items)")
+        cols = {row["name"] for row in await cur.fetchall()}
+        if "unit_price_cents" not in cols:
+            await conn.execute(
+                "ALTER TABLE order_items ADD COLUMN unit_price_cents INTEGER"
+            )
 
 
 async def list_orders(db_path: Optional[Path] = None) -> list[OrderSummaryOut]:
@@ -129,7 +136,10 @@ async def list_orders(db_path: Optional[Path] = None) -> list[OrderSummaryOut]:
 
         alloc_cursor = await conn.execute(
             """
-            SELECT oi.order_id, ia.user_key, ia.user_name, SUM(ia.quantity) AS qty
+            SELECT oi.order_id, ia.user_key, ia.user_name,
+                   SUM(ia.quantity) AS qty,
+                   SUM(CASE WHEN oi.unit_price_cents IS NOT NULL THEN ia.quantity * oi.unit_price_cents ELSE 0 END) AS cents,
+                   MAX(CASE WHEN oi.unit_price_cents IS NULL THEN 1 ELSE 0 END) AS has_unpriced
             FROM item_allocations ia
             JOIN order_items oi ON oi.id = ia.item_id
             GROUP BY oi.order_id, ia.user_key
@@ -138,15 +148,19 @@ async def list_orders(db_path: Optional[Path] = None) -> list[OrderSummaryOut]:
         )
         alloc_rows = await alloc_cursor.fetchall()
 
-        by_order: dict[int, list[tuple[str, int]]] = {}
+        by_order: dict[int, list[tuple[str, int, int, bool]]] = {}
         for row in alloc_rows:
-            by_order.setdefault(row["order_id"], []).append((row["user_name"], row["qty"]))
+            by_order.setdefault(row["order_id"], []).append(
+                (row["user_name"], row["qty"], row["cents"] or 0, bool(row["has_unpriced"]))
+            )
 
         results: list[OrderSummaryOut] = []
         for row in order_rows:
             participants_data = by_order.get(row["id"], [])
-            participants = [name for name, _ in participants_data]
-            total_qty = sum(qty for _, qty in participants_data)
+            participants = [name for name, _, _, _ in participants_data]
+            total_qty = sum(qty for _, qty, _, _ in participants_data)
+            total_cents = sum(cents for _, _, cents, _ in participants_data)
+            has_unpriced = any(unp for _, _, _, unp in participants_data)
             results.append(
                 OrderSummaryOut(
                     id=row["id"],
@@ -156,6 +170,8 @@ async def list_orders(db_path: Optional[Path] = None) -> list[OrderSummaryOut]:
                     is_closed=bool(row["is_closed"]),
                     participant_count=len(participants),
                     total_quantity=total_qty,
+                    total_cents=total_cents,
+                    has_unpriced_items=has_unpriced,
                     participants=participants,
                     created_by=row["created_by"],
                     updated_by=row["updated_by"],
@@ -184,7 +200,7 @@ async def _fetch_order_detail(conn: aiosqlite.Connection, order_date: str) -> Or
 
     item_cursor = await conn.execute(
         """
-        SELECT id, product_key, product_label, created_by
+        SELECT id, product_key, product_label, unit_price_cents, created_by
         FROM order_items
         WHERE order_id = ?
         ORDER BY id ASC
@@ -192,6 +208,9 @@ async def _fetch_order_detail(conn: aiosqlite.Connection, order_date: str) -> Or
         (order_id,),
     )
     item_rows = await item_cursor.fetchall()
+    price_by_item: dict[int, Optional[int]] = {
+        row["id"]: row["unit_price_cents"] for row in item_rows
+    }
 
     alloc_cursor = await conn.execute(
         """
@@ -216,28 +235,48 @@ async def _fetch_order_detail(conn: aiosqlite.Connection, order_date: str) -> Or
         )
         allocs_by_item.setdefault(row["item_id"], []).append(alloc)
 
+        item_price = price_by_item.get(row["item_id"])
+        added_cents = item_price * row["quantity"] if item_price is not None else 0
+        is_unpriced = item_price is None
+
         existing_p = participants_map.get(row["user_key"])
         if existing_p:
             existing_p.total_quantity += row["quantity"]
+            existing_p.total_cents += added_cents
+            existing_p.has_unpriced_items = existing_p.has_unpriced_items or is_unpriced
             existing_p.user_name = row["user_name"]
         else:
             participants_map[row["user_key"]] = ParticipantOut(
                 user_key=row["user_key"],
                 user_name=row["user_name"],
                 total_quantity=row["quantity"],
+                total_cents=added_cents,
+                has_unpriced_items=is_unpriced,
             )
 
     items: list[OrderItemOut] = []
     grand_total = 0
+    grand_total_cents = 0
+    order_has_unpriced = False
     for row in item_rows:
         item_allocs = allocs_by_item.get(row["id"], [])
         item_total = sum(a.quantity for a in item_allocs)
+        unit_price_cents = row["unit_price_cents"]
+        line_total_cents = (
+            unit_price_cents * item_total if unit_price_cents is not None else None
+        )
         grand_total += item_total
+        if line_total_cents is not None:
+            grand_total_cents += line_total_cents
+        elif item_total > 0:
+            order_has_unpriced = True
         items.append(
             OrderItemOut(
                 id=row["id"],
                 product_key=row["product_key"],
                 product_label=row["product_label"],
+                unit_price_cents=unit_price_cents,
+                line_total_cents=line_total_cents,
                 total_quantity=item_total,
                 created_by=row["created_by"],
                 allocations=item_allocs,
@@ -283,6 +322,8 @@ async def _fetch_order_detail(conn: aiosqlite.Connection, order_date: str) -> Or
         created_at=order_row["created_at"],
         updated_at=order_row["updated_at"],
         total_quantity=grand_total,
+        total_cents=grand_total_cents,
+        has_unpriced_items=order_has_unpriced,
         participants=participants,
         items=items,
         recent_activity=recent_activity,
@@ -338,6 +379,7 @@ async def create_order(
             await conn.execute("ROLLBACK")
             raise
         return await _fetch_order_detail(conn, order_date)
+
 
 
 async def update_order(
@@ -404,11 +446,13 @@ async def update_order(
         return await _fetch_order_detail(conn, order_date)
 
 
+
 async def add_order_item(
     order_date: str,
     product: str,
     quantity: int,
     user_name: str,
+    unit_price_cents: Optional[int] = None,
     title: Optional[str] = None,
     db_path: Optional[Path] = None,
 ) -> OrderDetailOut:
@@ -451,20 +495,25 @@ async def add_order_item(
                 order_id = order_row["id"]
 
             item_cur = await conn.execute(
-                "SELECT id, product_label FROM order_items WHERE order_id = ? AND product_key = ?",
+                "SELECT id, product_label, unit_price_cents FROM order_items WHERE order_id = ? AND product_key = ?",
                 (order_id, product_key),
             )
             item_row = await item_cur.fetchone()
             if item_row:
                 item_id = item_row["id"]
                 product_label = item_row["product_label"]
+                if unit_price_cents is not None and unit_price_cents != item_row["unit_price_cents"]:
+                    await conn.execute(
+                        "UPDATE order_items SET unit_price_cents = ? WHERE id = ?",
+                        (unit_price_cents, item_id),
+                    )
             else:
                 ins_item = await conn.execute(
                     """
-                    INSERT INTO order_items (order_id, product_key, product_label, created_by, created_at)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO order_items (order_id, product_key, product_label, unit_price_cents, created_by, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     """,
-                    (order_id, product_key, product, user_name, now),
+                    (order_id, product_key, product, unit_price_cents, user_name, now),
                 )
                 item_id = ins_item.lastrowid
                 product_label = product
@@ -499,6 +548,7 @@ async def add_order_item(
             await conn.execute("ROLLBACK")
             raise
         return await _fetch_order_detail(conn, order_date)
+
 
 
 async def increment_item(
@@ -563,6 +613,7 @@ async def increment_item(
             await conn.execute("ROLLBACK")
             raise
         return await _fetch_order_detail(conn, order_date)
+
 
 
 async def decrement_item(
@@ -643,6 +694,69 @@ async def decrement_item(
                 VALUES (?, ?, ?, ?, 'decrement', -1, ?)
                 """,
                 (row["order_id"], item_id, row["product_label"], user_name, now),
+            )
+            await conn.execute("COMMIT")
+        except OrderError:
+            raise
+        except Exception:
+            await conn.execute("ROLLBACK")
+            raise
+        return await _fetch_order_detail(conn, order_date)
+
+
+async def update_item_price(
+    order_date: str,
+    item_id: int,
+    unit_price_cents: Optional[int],
+    user_name: str,
+    db_path: Optional[Path] = None,
+) -> OrderDetailOut:
+    """Update or clear unit price for an existing product in an open order."""
+    now = utc_now_iso()
+    async with get_connection(db_path) as conn:
+        await conn.execute("BEGIN IMMEDIATE")
+        try:
+            cur = await conn.execute(
+                """
+                SELECT o.id AS order_id, o.is_closed, oi.product_label
+                FROM order_items oi
+                JOIN orders o ON o.id = oi.order_id
+                WHERE o.order_date = ? AND oi.id = ?
+                """,
+                (order_date, item_id),
+            )
+            row = await cur.fetchone()
+            if not row:
+                await conn.execute("ROLLBACK")
+                raise OrderError("Prodotto non trovato in questo ordine", status_code=404)
+            if row["is_closed"]:
+                await conn.execute("ROLLBACK")
+                raise OrderError(
+                    "L'ordine è chiuso: riaprilo per modificare i prezzi",
+                    status_code=409,
+                )
+
+            await conn.execute(
+                "UPDATE order_items SET unit_price_cents = ? WHERE id = ?",
+                (unit_price_cents, item_id),
+            )
+            await conn.execute(
+                "UPDATE orders SET updated_by = ?, updated_at = ? WHERE id = ?",
+                (user_name, now, row["order_id"]),
+            )
+            await conn.execute(
+                """
+                INSERT INTO audit_log (order_id, item_id, product_label, user_name, action, delta, created_at)
+                VALUES (?, ?, ?, ?, 'update_price', ?, ?)
+                """,
+                (
+                    row["order_id"],
+                    item_id,
+                    row["product_label"],
+                    user_name,
+                    unit_price_cents if unit_price_cents is not None else -1,
+                    now,
+                ),
             )
             await conn.execute("COMMIT")
         except OrderError:

@@ -4,11 +4,35 @@ from __future__ import annotations
 
 import re
 from datetime import date
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def parse_price_to_cents(value: object) -> Optional[int]:
+    """Parse an optional price (string with '.' or ',', int, float, Decimal) into integer cents."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        cleaned = value.strip().replace("€", "").replace(" ", "").replace(",", ".")
+        if not cleaned:
+            return None
+        raw = cleaned
+    else:
+        raw = str(value)
+    try:
+        dec = Decimal(raw)
+    except InvalidOperation as exc:
+        raise ValueError("Prezzo non valido (es. 8.50 o 8,50)") from exc
+    if dec < 0:
+        raise ValueError("Il prezzo non può essere negativo")
+    if dec > Decimal("9999.99"):
+        raise ValueError("Il prezzo supera il limite massimo (9999.99)")
+    cents = int((dec * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    return cents
 
 
 def _clean_text(value: str, field_name: str, max_len: int) -> str:
@@ -88,6 +112,7 @@ class OrderUpdateRequest(BaseModel):
 class ItemAddRequest(BaseModel):
     product: str = Field(..., min_length=1, max_length=120)
     quantity: int = Field(1, ge=1, le=999)
+    unit_price: Optional[str | float | int | Decimal] = Field(None)
     user_name: str = Field(..., min_length=1, max_length=60)
     title: Optional[str] = Field(None, max_length=120)
 
@@ -107,6 +132,26 @@ class ItemAddRequest(BaseModel):
         if v is None:
             return None
         return " ".join(v.strip().split())[:120]
+
+    @field_validator("unit_price")
+    @classmethod
+    def check_unit_price(cls, v: object) -> Optional[int]:
+        return parse_price_to_cents(v)
+
+
+class ItemPriceUpdateRequest(BaseModel):
+    unit_price: Optional[str | float | int | Decimal] = Field(None)
+    user_name: str = Field(..., min_length=1, max_length=60)
+
+    @field_validator("user_name")
+    @classmethod
+    def check_user(cls, v: str) -> str:
+        return _clean_text(v, "Il nome utente", 60)
+
+    @field_validator("unit_price")
+    @classmethod
+    def check_unit_price(cls, v: object) -> Optional[int]:
+        return parse_price_to_cents(v)
 
 
 class ItemDeltaRequest(BaseModel):
@@ -128,12 +173,16 @@ class ParticipantOut(BaseModel):
     user_key: str
     user_name: str
     total_quantity: int
+    total_cents: int = 0
+    has_unpriced_items: bool = False
 
 
 class OrderItemOut(BaseModel):
     id: int
     product_key: str
     product_label: str
+    unit_price_cents: Optional[int] = None
+    line_total_cents: Optional[int] = None
     total_quantity: int
     created_by: str
     allocations: list[AllocationOut]
@@ -156,6 +205,8 @@ class OrderSummaryOut(BaseModel):
     is_closed: bool
     participant_count: int
     total_quantity: int
+    total_cents: int = 0
+    has_unpriced_items: bool = False
     participants: list[str]
     created_by: str
     updated_by: str
@@ -173,6 +224,8 @@ class OrderDetailOut(BaseModel):
     created_at: str
     updated_at: str
     total_quantity: int
+    total_cents: int = 0
+    has_unpriced_items: bool = False
     participants: list[ParticipantOut]
     items: list[OrderItemOut]
     recent_activity: list[ActivityOut]

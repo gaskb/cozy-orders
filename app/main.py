@@ -21,11 +21,13 @@ from app.db import (
     increment_item,
     init_db,
     list_orders,
+    update_item_price,
     update_order,
 )
 from app.schemas import (
     ItemAddRequest,
     ItemDeltaRequest,
+    ItemPriceUpdateRequest,
     OrderCreateRequest,
     OrderDetailOut,
     OrderSummaryOut,
@@ -81,6 +83,10 @@ async def index(request: Request) -> HTMLResponse:
     )
 
 
+def _format_eur(cents: int) -> str:
+    return f"€ {cents / 100:.2f}".replace(".", ",")
+
+
 def _format_summary_text(order: OrderDetailOut) -> str:
     """Build a clean plain-text summary for a specific order date."""
     header = f"{order.title} — {order.order_date}" if order.title else f"Ordine del {order.order_date}"
@@ -98,12 +104,20 @@ def _format_summary_text(order: OrderDetailOut) -> str:
     lines.append("RIEPILOGO PRODOTTI")
     lines.append("-" * 28)
     for item in order.items:
-        lines.append(f"- {item.product_label}  x{item.total_quantity}")
+        if item.unit_price_cents is not None and item.line_total_cents is not None:
+            lines.append(
+                f"- {item.product_label}  x{item.total_quantity}  ({_format_eur(item.unit_price_cents)} cad = {_format_eur(item.line_total_cents)})"
+            )
+        else:
+            lines.append(f"- {item.product_label}  x{item.total_quantity}")
 
     lines.append("")
-    lines.append(
-        f"Totale pezzi: {order.total_quantity}  |  Partecipanti: {len(order.participants)}"
-    )
+    tot_line = f"Totale pezzi: {order.total_quantity}  |  Partecipanti: {len(order.participants)}"
+    if order.total_cents > 0 or not order.has_unpriced_items:
+        suffix = "+" if order.has_unpriced_items else ""
+        if order.total_cents > 0:
+            tot_line += f"  |  Totale: {_format_eur(order.total_cents)}{suffix}"
+    lines.append(tot_line)
 
     if order.participants:
         lines.append("")
@@ -115,7 +129,11 @@ def _format_summary_text(order: OrderDetailOut) -> str:
                 for alloc in item.allocations:
                     if alloc.user_key == p.user_key:
                         user_items.append(f"{item.product_label} x{alloc.quantity}")
-            lines.append(f"{p.user_name} ({p.total_quantity} pz): " + ", ".join(user_items))
+            price_part = ""
+            if p.total_cents > 0:
+                suffix = "+" if p.has_unpriced_items else ""
+                price_part = f", {_format_eur(p.total_cents)}{suffix}"
+            lines.append(f"{p.user_name} ({p.total_quantity} pz{price_part}): " + ", ".join(user_items))
 
     return "\n".join(lines)
 
@@ -198,7 +216,24 @@ async def api_add_item(order_date: str, payload: ItemAddRequest) -> OrderDetailO
         product=payload.product,
         quantity=payload.quantity,
         user_name=payload.user_name,
+        unit_price_cents=payload.unit_price,
         title=payload.title,
+    )
+
+
+@app.patch("/api/orders/{order_date}/items/{item_id}/price", response_model=OrderDetailOut)
+async def api_update_item_price(
+    order_date: str, item_id: int, payload: ItemPriceUpdateRequest
+) -> OrderDetailOut:
+    try:
+        valid_date = _validate_iso_date(order_date)
+    except ValueError as exc:
+        raise OrderError(str(exc), status_code=422) from exc
+    return await update_item_price(
+        order_date=valid_date,
+        item_id=item_id,
+        unit_price_cents=payload.unit_price,
+        user_name=payload.user_name,
     )
 
 
