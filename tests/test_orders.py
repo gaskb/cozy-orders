@@ -242,3 +242,37 @@ async def test_concurrent_increments_wal_integrity(client: httpx.AsyncClient):
     assert final.status_code == 200
     assert final.json()["items"][0]["total_quantity"] == 16
     assert len(final.json()["participants"]) == 16
+
+
+async def test_summary_page_html_text_and_errors(client: httpx.AsyncClient):
+    await client.post(
+        "/api/orders",
+        json={"order_date": "2026-12-22", "title": "Sushi Ufficio", "user_name": "Mario"},
+    )
+    await client.post(
+        "/api/orders/2026-12-22/items",
+        json={"product": "14", "quantity": 2, "user_name": "Mario"},
+    )
+    await client.post(
+        "/api/orders/2026-12-22/items",
+        json={"product": "14", "quantity": 1, "user_name": "Giulia"},
+    )
+
+    # HTML summary page
+    r_html = await client.get("/orders/2026-12-22/riepilogo")
+    assert r_html.status_code == 200
+    assert "Sushi Ufficio" in r_html.text
+    assert "- 14  x3" in r_html.text
+    assert "Mario (2 pz): 14 x2" in r_html.text
+    assert "Giulia (1 pz): 14 x1" in r_html.text
+
+    # Plain-text summary
+    r_txt = await client.get("/orders/2026-12-22/riepilogo?format=text")
+    assert r_txt.status_code == 200
+    assert r_txt.headers["content-type"].startswith("text/plain")
+    assert "Totale pezzi: 3" in r_txt.text
+
+    # Error paths
+    assert (await client.get("/orders/2026-01-01/riepilogo")).status_code == 404
+    assert (await client.get("/orders/not-a-date/riepilogo")).status_code == 422
+
