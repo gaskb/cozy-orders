@@ -1,4 +1,4 @@
-# Cozy Orders (`v1.1.0`)
+# Cozy Orders (`v1.2.0`)
 
 Web app leggera **gaskb_style** (Material Design 3) per raccogliere e gestire gli **ordini d'asporto condivisi in ufficio** (sushi, pizza, panini, ecc.), senza login e con persistenza su **SQLite in modalità WAL**.
 
@@ -8,7 +8,7 @@ Esposta su `https://cozy-orders.gaskb.net`.
 
 - **Elenco date**: tutte le date con ordini già compilati o in corso, con titolo, numero di partecipanti e totale pezzi.
 - **Titolo condiviso e link al menu**: impostabile dal primo utente e modificabile da chiunque in ogni momento.
-- **Inserimento rapido**: campo prodotto (numero piatto o descrizione) + quantità + pulsante `Aggiungi`; il form si svuota subito e il prodotto entra in lista in sola lettura con pulsanti `−` e `+`.
+- **Inserimento rapido con prezzo opzionale**: campo prodotto (numero piatto o descrizione) + prezzo unitario `€` opzionale (accetta `.` o `,`, modificabile anche in seguito) + quantità + pulsante `Aggiungi`; totali calcolati in centesimi per prodotto, per persona e per intero ordine.
 - **Merge automatico**: se due persone inseriscono lo stesso prodotto (es. `14` o `Margherita`), le quantità vengono accorpate sulla stessa riga mantenendo il dettaglio per persona.
 - **Regola `+` / `−` sicura**: chiunque può aumentare (`+`) qualsiasi prodotto, ma ogni persona può diminuire (`−`) **solo** le quantità che ha inserito lui stesso (controllo applicato lato server e riflesso in UI).
 - **Filtro rapido per persona**: cliccando sul nome di un collega vedi subito solo i suoi piatti e quantità; con un click torni alla vista completa di tutto l'ufficio.
@@ -23,7 +23,8 @@ Esposta su `https://cozy-orders.gaskb.net`.
 - `POST /api/orders` — crea un nuovo ordine per una data (`order_date`, `title`, `menu_url`, `user_name`).
 - `GET /api/orders/{order_date}` — dettaglio completo ordine, partecipanti, prodotti e audit log.
 - `PATCH /api/orders/{order_date}` — aggiorna titolo, link menu o stato `is_closed`.
-- `POST /api/orders/{order_date}/items` — aggiunge un prodotto (o somma alla riga esistente).
+- `POST /api/orders/{order_date}/items` — aggiunge un prodotto (con `unit_price` opzionale) o somma alla riga esistente.
+- `PATCH /api/orders/{order_date}/items/{item_id}/price` — imposta o rimuove il prezzo unitario di un prodotto.
 - `POST /api/orders/{order_date}/items/{item_id}/increment` — `+1` unità per `user_name`.
 - `POST /api/orders/{order_date}/items/{item_id}/decrement` — `-1` unità solo se `user_name` ha unità su quel prodotto (`403` altrimenti).
 
