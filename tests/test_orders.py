@@ -34,6 +34,11 @@ async def test_health_and_index(client: httpx.AsyncClient):
     assert r_index.status_code == 200
     assert "Cozy Orders" in r_index.text
     assert "version-badge" in r_index.text
+    assert "/static/favicon.svg" in r_index.text
+
+    r_fav = await client.get("/static/favicon.svg")
+    assert r_fav.status_code == 200
+    assert "<svg" in r_fav.text
 
 
 async def test_create_list_and_edit_title_by_other_user(client: httpx.AsyncClient):

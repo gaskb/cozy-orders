@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import AsyncIterator
 
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -57,6 +57,11 @@ app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="stat
 @app.exception_handler(OrderError)
 async def order_error_handler(_request: Request, exc: OrderError) -> JSONResponse:
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon_redirect() -> RedirectResponse:
+    return RedirectResponse(url="/static/favicon.svg", status_code=302)
 
 
 @app.get("/health")
