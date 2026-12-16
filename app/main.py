@@ -129,11 +129,21 @@ def _format_summary_text(order: OrderDetailOut) -> str:
                 for alloc in item.allocations:
                     if alloc.user_key == p.user_key:
                         user_items.append(f"{item.product_label} x{alloc.quantity}")
-            price_part = ""
+            lines.append(f"{p.user_name} ({p.total_quantity} pz): " + ", ".join(user_items))
+
+        lines.append("")
+        lines.append("TOTALE PER PERSONA")
+        lines.append("-" * 28)
+        for p in order.participants:
             if p.total_cents > 0:
                 suffix = "+" if p.has_unpriced_items else ""
-                price_part = f", {_format_eur(p.total_cents)}{suffix}"
-            lines.append(f"{p.user_name} ({p.total_quantity} pz{price_part}): " + ", ".join(user_items))
+                lines.append(
+                    f"- {p.user_name}: {_format_eur(p.total_cents)}{suffix} ({p.total_quantity} pz)"
+                )
+            elif p.has_unpriced_items:
+                lines.append(f"- {p.user_name}: prezzo da inserire ({p.total_quantity} pz)")
+            else:
+                lines.append(f"- {p.user_name}: € 0,00 ({p.total_quantity} pz)")
 
     return "\n".join(lines)
 

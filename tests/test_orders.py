@@ -314,12 +314,14 @@ async def test_optional_prices_totals_update_and_errors(client: httpx.AsyncClien
     by_user = {p["user_name"]: p["total_cents"] for p in d3["participants"]}
     assert by_user == {"Mario": 1500, "Giulia": 200}
 
-    # Summary includes euro totals
+    # Summary includes euro totals and dedicated per-person totals section
     r_sum = await client.get("/orders/2026-12-23/riepilogo?format=text")
     assert r_sum.status_code == 200
     assert "€ 7,50 cad = € 15,00" in r_sum.text
     assert "Totale: € 17,00" in r_sum.text
-    assert "Mario (2 pz, € 15,00)" in r_sum.text
+    assert "TOTALE PER PERSONA" in r_sum.text
+    assert "- Mario: € 15,00 (2 pz)" in r_sum.text
+    assert "- Giulia: € 2,00 (1 pz)" in r_sum.text
 
     # Error paths: negative price, invalid string, missing item, closed order
     assert (
