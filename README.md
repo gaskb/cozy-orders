@@ -1,4 +1,4 @@
-# Cozy Orders (`v1.0.0`)
+# Cozy Orders (`v1.1.0`)
 
 Web app leggera **gaskb_style** (Material Design 3) per raccogliere e gestire gli **ordini d'asporto condivisi in ufficio** (sushi, pizza, panini, ecc.), senza login e con persistenza su **SQLite in modalità WAL**.
 
@@ -13,11 +13,12 @@ Esposta su `https://cozy-orders.gaskb.net`.
 - **Regola `+` / `−` sicura**: chiunque può aumentare (`+`) qualsiasi prodotto, ma ogni persona può diminuire (`−`) **solo** le quantità che ha inserito lui stesso (controllo applicato lato server e riflesso in UI).
 - **Filtro rapido per persona**: cliccando sul nome di un collega vedi subito solo i suoi piatti e quantità; con un click torni alla vista completa di tutto l'ufficio.
 - **Nessun login**: basta scrivere il proprio nome una volta (salvato in `localStorage`). Ogni modifica viene salvata nel log attività con nome utente e orario.
-- **Copia riepilogo & Chiudi/Riapri ordine**: copia la lista formattata per WhatsApp/telefono e blocca le modifiche quando l'ordine viene inviato al locale.
+- **Pagina Riepilogo testuale & Chiudi/Riapri ordine**: pagina dedicata `/orders/{YYYY-MM-DD}/riepilogo` (anche in formato `text/plain` con `?format=text` e pronta per la stampa) con totali per prodotto e dettaglio per persona, più blocco/sblocco ordine.
 
 ## API Principali
 
 - `GET /health` — stato servizio e versioni (`UI_VERSION`, `API_VERSION`).
+- `GET /orders/{order_date}/riepilogo` — pagina riepilogo testuale dell'ordine (`?format=text` per `text/plain`).
 - `GET /api/orders` — elenco date con riepilogo partecipanti e totali.
 - `POST /api/orders` — crea un nuovo ordine per una data (`order_date`, `title`, `menu_url`, `user_name`).
 - `GET /api/orders/{order_date}` — dettaglio completo ordine, partecipanti, prodotti e audit log.
