@@ -276,3 +276,79 @@ async def test_summary_page_html_text_and_errors(client: httpx.AsyncClient):
     assert (await client.get("/orders/2026-01-01/riepilogo")).status_code == 404
     assert (await client.get("/orders/not-a-date/riepilogo")).status_code == 422
 
+
+async def test_optional_prices_totals_update_and_errors(client: httpx.AsyncClient):
+    # Add priced item with Italian comma decimal
+    r1 = await client.post(
+        "/api/orders/2026-12-23/items",
+        json={"product": "Margherita", "quantity": 2, "unit_price": "7,50", "user_name": "Mario"},
+    )
+    assert r1.status_code == 200
+    d1 = r1.json()
+    item_pizza_id = d1["items"][0]["id"]
+    assert d1["items"][0]["unit_price_cents"] == 750
+    assert d1["items"][0]["line_total_cents"] == 1500
+    assert d1["total_cents"] == 1500
+    assert d1["has_unpriced_items"] is False
+
+    # Giulia adds unpriced item -> order has_unpriced_items=True
+    r2 = await client.post(
+        "/api/orders/2026-12-23/items",
+        json={"product": "Acqua", "quantity": 1, "user_name": "Giulia"},
+    )
+    assert r2.status_code == 200
+    d2 = r2.json()
+    item_water_id = next(i["id"] for i in d2["items"] if i["product_label"] == "Acqua")
+    assert d2["total_cents"] == 1500
+    assert d2["has_unpriced_items"] is True
+
+    # Set price on Acqua via PATCH
+    r3 = await client.patch(
+        f"/api/orders/2026-12-23/items/{item_water_id}/price",
+        json={"unit_price": "2.00", "user_name": "Giulia"},
+    )
+    assert r3.status_code == 200
+    d3 = r3.json()
+    assert d3["total_cents"] == 1700
+    assert d3["has_unpriced_items"] is False
+    by_user = {p["user_name"]: p["total_cents"] for p in d3["participants"]}
+    assert by_user == {"Mario": 1500, "Giulia": 200}
+
+    # Summary includes euro totals
+    r_sum = await client.get("/orders/2026-12-23/riepilogo?format=text")
+    assert r_sum.status_code == 200
+    assert "€ 7,50 cad = € 15,00" in r_sum.text
+    assert "Totale: € 17,00" in r_sum.text
+    assert "Mario (2 pz, € 15,00)" in r_sum.text
+
+    # Error paths: negative price, invalid string, missing item, closed order
+    assert (
+        await client.patch(
+            f"/api/orders/2026-12-23/items/{item_pizza_id}/price",
+            json={"unit_price": "-3.00", "user_name": "Mario"},
+        )
+    ).status_code == 422
+    assert (
+        await client.patch(
+            f"/api/orders/2026-12-23/items/{item_pizza_id}/price",
+            json={"unit_price": "abc", "user_name": "Mario"},
+        )
+    ).status_code == 422
+    assert (
+        await client.patch(
+            "/api/orders/2026-12-23/items/99999/price",
+            json={"unit_price": "5", "user_name": "Mario"},
+        )
+    ).status_code == 404
+    await client.patch(
+        "/api/orders/2026-12-23",
+        json={"is_closed": True, "user_name": "Mario"},
+    )
+    assert (
+        await client.patch(
+            f"/api/orders/2026-12-23/items/{item_pizza_id}/price",
+            json={"unit_price": "8.00", "user_name": "Mario"},
+        )
+    ).status_code == 409
+
+
