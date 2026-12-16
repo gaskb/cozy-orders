@@ -2,6 +2,11 @@
  * Cozy Orders — app-specific layout and component styles on top of gaskb_style (M3).
  */
 
+/* Ensure HTML [hidden] always wins over display:flex / display:grid */
+[hidden] {
+  display: none !important;
+}
+
 /* Modern Web Guidance: map <meta name="color-scheme"> back to :root */
 :root {
   color-scheme: light dark;

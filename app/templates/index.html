@@ -18,7 +18,7 @@
   <title>{{ app_name }} — Ordini d'asporto</title>
   <link rel="stylesheet" href="/static/css/gaskb.css">
   <link rel="stylesheet" href="/static/css/themes/amber.css">
-  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="stylesheet" href="/static/css/app.css?v={{ ui_version }}">
 </head>
 <body>
   <header class="site-header-centered">
@@ -276,6 +276,6 @@
   <!-- Toast notification & accessible live region -->
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script src="/static/js/app.js" defer></script>
+  <script src="/static/js/app.js?v={{ ui_version }}" defer></script>
 </body>
 </html>

@@ -547,7 +547,11 @@
   async function handleAddItem(e) {
     e.preventDefault();
     const userName = requireUserName();
-    if (!userName || !state.selectedDate) return;
+    if (!userName) return;
+    if (!state.selectedDate) {
+      showToast("Crea o seleziona prima una data ordine", true);
+      return;
+    }
 
     const product = elProductInput.value.trim();
     const quantity = parseInt(elQtyInput.value, 10);
@@ -639,7 +643,11 @@
   async function handleSaveMeta(e) {
     e.preventDefault();
     const userName = requireUserName();
-    if (!userName || !state.selectedDate) return;
+    if (!userName) return;
+    if (!state.selectedDate) {
+      showToast("Crea o seleziona prima una data ordine", true);
+      return;
+    }
 
     state.busy = true;
     try {
