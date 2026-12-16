@@ -6,9 +6,9 @@ import os
 from pathlib import Path
 
 APP_NAME = "Cozy Orders"
-APP_VERSION = "1.0.1"
-UI_VERSION = "1.0.1"
-API_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
+UI_VERSION = "1.1.0"
+API_VERSION = "1.1.0"
 
 
 def get_data_dir() -> Path:

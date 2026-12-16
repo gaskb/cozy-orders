@@ -1,6 +1,6 @@
 [project]
 name = "cozy-orders"
-version = "1.0.1"
+version = "1.1.0"
 description = "Web app leggera gaskb_style per ordini d'asporto condivisi in ufficio con SQLite WAL"
 readme = "README.md"
 requires-python = ">=3.11"

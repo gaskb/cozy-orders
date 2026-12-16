@@ -45,6 +45,7 @@
   const elActivityCount = $("activity-count");
   const elActivityList = $("activity-list");
   const elToggleClosed = $("btn-toggle-closed");
+  const elViewSummary = $("btn-view-summary");
   const elDialog = $("new-order-dialog");
   const elNewOrderForm = $("new-order-form");
   const elNewOrderDate = $("new-order-date");
@@ -282,6 +283,7 @@
     elMetaForm.hidden = !state.editingMeta;
 
     elToggleClosed.textContent = order.is_closed ? "🔓 Riapri ordine" : "🔒 Chiudi ordine";
+    elViewSummary.href = `/orders/${encodeURIComponent(order.order_date)}/riepilogo`;
     elAddForm.hidden = order.is_closed;
     elClosedBanner.hidden = !order.is_closed;
 
@@ -702,36 +704,6 @@
     }
   }
 
-  async function handleCopySummary() {
-    const order = state.currentOrder;
-    if (!order) return;
-
-    const lines = [];
-    const header = order.title
-      ? `${order.title} (${formatDateIt(order.order_date)})`
-      : `Ordine del ${formatDateIt(order.order_date)}`;
-    lines.push(header);
-    lines.push("");
-
-    if (!order.items.length) {
-      lines.push("(Nessun prodotto)");
-    } else {
-      for (const item of order.items) {
-        lines.push(`- ${item.product_label} ×${item.total_quantity}`);
-      }
-      lines.push("");
-      lines.push(`Totale pezzi: ${order.total_quantity}`);
-    }
-
-    const text = lines.join("\n");
-    try {
-      await navigator.clipboard.writeText(text);
-      showToast("Riepilogo copiato negli appunti 📋");
-    } catch (_) {
-      showToast("Impossibile copiare automaticamente", true);
-    }
-  }
-
   // --- Init ---
   function init() {
     initThemeToggle();
@@ -776,7 +748,6 @@
     elMetaForm.addEventListener("submit", handleSaveMeta);
 
     elToggleClosed.addEventListener("click", handleToggleClosed);
-    $("btn-copy-summary").addEventListener("click", handleCopySummary);
     $("btn-clear-filter").addEventListener("click", () => {
       state.filterUserKey = null;
       renderOrderDetail();

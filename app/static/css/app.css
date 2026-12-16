@@ -620,6 +620,10 @@
   min-height: 36px;
   padding: 0.35rem 0.75rem;
   font-size: 0.85rem;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
 }
 
 /* Toast */

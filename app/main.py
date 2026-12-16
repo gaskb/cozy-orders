@@ -6,8 +6,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator
 
-from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import FastAPI, Query, Request
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -77,6 +77,73 @@ async def index(request: Request) -> HTMLResponse:
             "app_name": APP_NAME,
             "ui_version": UI_VERSION,
             "api_version": API_VERSION,
+        },
+    )
+
+
+def _format_summary_text(order: OrderDetailOut) -> str:
+    """Build a clean plain-text summary for a specific order date."""
+    header = f"{order.title} — {order.order_date}" if order.title else f"Ordine del {order.order_date}"
+    lines = [header]
+    if order.is_closed:
+        lines.append("[ORDINE CHIUSO]")
+    if order.menu_url:
+        lines.append(f"Menu / Info: {order.menu_url}")
+    lines.append("")
+
+    if not order.items:
+        lines.append("(Nessun prodotto inserito)")
+        return "\n".join(lines)
+
+    lines.append("RIEPILOGO PRODOTTI")
+    lines.append("-" * 28)
+    for item in order.items:
+        lines.append(f"- {item.product_label}  x{item.total_quantity}")
+
+    lines.append("")
+    lines.append(
+        f"Totale pezzi: {order.total_quantity}  |  Partecipanti: {len(order.participants)}"
+    )
+
+    if order.participants:
+        lines.append("")
+        lines.append("DETTAGLIO PER PERSONA")
+        lines.append("-" * 28)
+        for p in order.participants:
+            user_items = []
+            for item in order.items:
+                for alloc in item.allocations:
+                    if alloc.user_key == p.user_key:
+                        user_items.append(f"{item.product_label} x{alloc.quantity}")
+            lines.append(f"{p.user_name} ({p.total_quantity} pz): " + ", ".join(user_items))
+
+    return "\n".join(lines)
+
+
+@app.get("/orders/{order_date}/riepilogo", response_model=None)
+async def order_summary_page(
+    request: Request,
+    order_date: str,
+    format: str = Query("html", pattern="^(html|text)$"),
+) -> Response:
+    try:
+        valid_date = _validate_iso_date(order_date)
+    except ValueError as exc:
+        raise OrderError(str(exc), status_code=422) from exc
+
+    order = await get_order_detail(valid_date)
+    summary_text = _format_summary_text(order)
+
+    if format == "text":
+        return PlainTextResponse(content=summary_text, media_type="text/plain; charset=utf-8")
+
+    return TEMPLATES.TemplateResponse(
+        request=request,
+        name="summary.html",
+        context={
+            "app_name": APP_NAME,
+            "order": order,
+            "summary_text": summary_text,
         },
     )
 
