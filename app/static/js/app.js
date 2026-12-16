@@ -37,6 +37,7 @@
   const elParticipantsChips = $("participants-chips");
   const elAddForm = $("add-item-form");
   const elProductInput = $("product-input");
+  const elPriceInput = $("price-input");
   const elQtyInput = $("qty-input");
   const elClosedBanner = $("closed-banner");
   const elFilterBanner = $("filter-banner");
@@ -58,6 +59,11 @@
   // --- Helpers ---
   function normalizeKey(str) {
     return (str || "").trim().replace(/\s+/g, " ").toLowerCase();
+  }
+
+  function formatEur(cents, hasUnpriced = false) {
+    const formatted = `€ ${(cents / 100).toFixed(2).replace(".", ",")}`;
+    return hasUnpriced ? `${formatted}+` : formatted;
   }
 
   function todayIso() {
@@ -233,7 +239,8 @@
       const metaDiv = document.createElement("div");
       metaDiv.className = "date-item-meta";
       const ppl = order.participant_count === 1 ? "1 persona" : `${order.participant_count} persone`;
-      metaDiv.textContent = `${ppl} · ${order.total_quantity} pz`;
+      const eurPart = order.total_cents > 0 ? ` · ${formatEur(order.total_cents, order.has_unpriced_items)}` : "";
+      metaDiv.textContent = `${ppl} · ${order.total_quantity} pz${eurPart}`;
 
       btn.append(top, titleDiv, metaDiv);
       btn.addEventListener("click", () => selectOrder(order.order_date));
@@ -287,7 +294,10 @@
     elAddForm.hidden = order.is_closed;
     elClosedBanner.hidden = !order.is_closed;
 
-    elTotalPill.textContent = `${order.total_quantity} pz totali`;
+    const totalEur = order.total_cents > 0
+      ? ` · ${formatEur(order.total_cents, order.has_unpriced_items)}`
+      : "";
+    elTotalPill.textContent = `${order.total_quantity} pz totali${totalEur}`;
 
     // Clear filter if filtered user no longer exists in this order
     if (
@@ -317,7 +327,8 @@
       chip.appendChild(document.createTextNode(p.user_name + " "));
       const qtySpan = document.createElement("span");
       qtySpan.className = "filter-chip-qty";
-      qtySpan.textContent = `(${p.total_quantity})`;
+      const pEur = p.total_cents > 0 ? ` · ${formatEur(p.total_cents, p.has_unpriced_items)}` : "";
+      qtySpan.textContent = `(${p.total_quantity}${pEur})`;
       chip.appendChild(qtySpan);
 
       chip.addEventListener("click", () => {
@@ -331,7 +342,10 @@
     if (state.filterUserKey) {
       const filteredP = order.participants.find((p) => p.user_key === state.filterUserKey);
       elFilterBanner.hidden = false;
-      elFilterBannerText.textContent = `Filtro attivo: stai vedendo solo gli ordini di ${filteredP?.user_name || ""} (${filteredP?.total_quantity || 0} pz)`;
+      const fEur = filteredP?.total_cents > 0
+        ? ` · ${formatEur(filteredP.total_cents, filteredP.has_unpriced_items)}`
+        : "";
+      elFilterBannerText.textContent = `Filtro attivo: stai vedendo solo gli ordini di ${filteredP?.user_name || ""} (${filteredP?.total_quantity || 0} pz${fEur})`;
     } else {
       elFilterBanner.hidden = true;
     }
@@ -369,6 +383,10 @@
         return `${ev.user_name} ha aggiunto +1 × ${ev.product_label}`;
       case "decrement":
         return `${ev.user_name} ha tolto -1 × ${ev.product_label}`;
+      case "update_price":
+        return ev.delta >= 0
+          ? `${ev.user_name} ha impostato prezzo ${formatEur(ev.delta)} su ${ev.product_label}`
+          : `${ev.user_name} ha rimosso il prezzo da ${ev.product_label}`;
       default:
         return `${ev.user_name}: ${ev.action} (${ev.product_label})`;
     }
@@ -402,16 +420,47 @@
       const info = document.createElement("div");
       info.className = "item-info";
 
-      const label = document.createElement("div");
-      label.className = "item-label";
-      label.textContent = item.product_label;
-
-      const allocsDiv = document.createElement("div");
-      allocsDiv.className = "item-allocations";
       const allocsToShow = state.filterUserKey
         ? item.allocations.filter((a) => a.user_key === state.filterUserKey)
         : item.allocations;
 
+      const labelRow = document.createElement("div");
+      labelRow.className = "item-label-row";
+
+      const label = document.createElement("div");
+      label.className = "item-label";
+      label.textContent = item.product_label;
+      labelRow.appendChild(label);
+
+      const displayedQty = state.filterUserKey
+        ? allocsToShow.reduce((sum, a) => sum + a.quantity, 0)
+        : item.total_quantity;
+
+      if (item.unit_price_cents !== null && item.unit_price_cents !== undefined) {
+        const priceBtn = document.createElement("button");
+        priceBtn.type = "button";
+        priceBtn.className = "price-chip has-price";
+        const subCents = item.unit_price_cents * displayedQty;
+        priceBtn.textContent =
+          displayedQty > 1
+            ? `${formatEur(item.unit_price_cents)} cad · ${formatEur(subCents)}`
+            : formatEur(item.unit_price_cents);
+        priceBtn.disabled = order.is_closed;
+        priceBtn.title = order.is_closed ? "Ordine chiuso" : "Clicca per modificare il prezzo unitario";
+        priceBtn.addEventListener("click", () => handleEditPrice(item));
+        labelRow.appendChild(priceBtn);
+      } else if (!order.is_closed) {
+        const addPriceBtn = document.createElement("button");
+        addPriceBtn.type = "button";
+        addPriceBtn.className = "price-chip";
+        addPriceBtn.textContent = "+ €";
+        addPriceBtn.title = "Aggiungi prezzo unitario";
+        addPriceBtn.addEventListener("click", () => handleEditPrice(item));
+        labelRow.appendChild(addPriceBtn);
+      }
+
+      const allocsDiv = document.createElement("div");
+      allocsDiv.className = "item-allocations";
       for (const a of allocsToShow) {
         const badge = document.createElement("span");
         badge.className = "alloc-badge" + (myKey && a.user_key === myKey ? " is-me" : "");
@@ -419,14 +468,11 @@
         allocsDiv.appendChild(badge);
       }
 
-      info.append(label, allocsDiv);
+      info.append(labelRow, allocsDiv);
 
       // Stepper
       const myAlloc = item.allocations.find((a) => a.user_key === myKey);
       const myQty = myAlloc ? myAlloc.quantity : 0;
-      const displayedQty = state.filterUserKey
-        ? allocsToShow.reduce((sum, a) => sum + a.quantity, 0)
-        : item.total_quantity;
 
       const stepper = document.createElement("div");
       stepper.className = "item-stepper";
@@ -546,6 +592,41 @@
     }
   }
 
+  async function handleEditPrice(item) {
+    const userName = requireUserName();
+    if (!userName || !state.selectedDate) return;
+    const current =
+      item.unit_price_cents !== null && item.unit_price_cents !== undefined
+        ? (item.unit_price_cents / 100).toFixed(2).replace(".", ",")
+        : "";
+    const input = window.prompt(
+      `Prezzo unitario in € per "${item.product_label}" (lascia vuoto per rimuovere):`,
+      current
+    );
+    if (input === null) return;
+    state.busy = true;
+    try {
+      const updated = await api(
+        `/api/orders/${encodeURIComponent(state.selectedDate)}/items/${item.id}/price`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            unit_price: input.trim() === "" ? null : input.trim(),
+            user_name: userName,
+          }),
+        }
+      );
+      state.currentOrder = updated;
+      renderOrderDetail();
+      await loadOrders(true);
+      showToast("Prezzo aggiornato");
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      state.busy = false;
+    }
+  }
+
   async function handleAddItem(e) {
     e.preventDefault();
     const userName = requireUserName();
@@ -556,6 +637,7 @@
     }
 
     const product = elProductInput.value.trim();
+    const rawPrice = elPriceInput.value.trim();
     const quantity = parseInt(elQtyInput.value, 10);
     if (!product || !Number.isInteger(quantity) || quantity < 1) {
       elAddForm.reportValidity();
@@ -564,20 +646,25 @@
 
     state.busy = true;
     try {
+      const payload = {
+        product,
+        quantity,
+        user_name: userName,
+      };
+      if (rawPrice !== "") {
+        payload.unit_price = rawPrice;
+      }
       const updated = await api(
         `/api/orders/${encodeURIComponent(state.selectedDate)}/items`,
         {
           method: "POST",
-          body: JSON.stringify({
-            product,
-            quantity,
-            user_name: userName,
-          }),
+          body: JSON.stringify(payload),
         }
       );
       state.currentOrder = updated;
       // Clear inputs and refocus for fast multi-item entry
       elProductInput.value = "";
+      elPriceInput.value = "";
       elQtyInput.value = "1";
       elProductInput.focus();
       renderOrderDetail();
