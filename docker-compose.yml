@@ -1,0 +1,12 @@
+services:
+  cozy-orders:
+    image: gaskb/cozy-orders:latest
+    container_name: cozy-orders
+    restart: unless-stopped
+    ports:
+      - "5017:8000"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - TZ=Europe/Rome
+      - DATA_DIR=/app/data
