@@ -1,0 +1,6 @@
+/**
+ * gaskb_style - components.css (modular aggregator)
+ */
+@import "./components/layout_header.css";
+@import "./components/buttons_forms.css";
+@import "./components/cards_modals.css";

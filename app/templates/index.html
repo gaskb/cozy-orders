@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("cozy_orders_color_scheme");
+        if (saved === "light" || saved === "dark") {
+          document.querySelector('meta[name="color-scheme"]').content = saved;
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <title>{{ app_name }} — Ordini d'asporto</title>
+  <link rel="stylesheet" href="/static/css/gaskb.css">
+  <link rel="stylesheet" href="/static/css/themes/amber.css">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <header class="site-header-centered">
+    <div class="header-leading">
+      <span class="brand-icon" aria-hidden="true">🥡</span>
+    </div>
+
+    <div class="header-center">
+      <h1 class="app-title">{{ app_name }}</h1>
+      <div class="version-badges">
+        <span class="version-badge"><span class="version-badge-label">UI</span> v{{ ui_version }}</span>
+        <span class="version-badge"><span class="version-badge-label">API</span> v{{ api_version }}</span>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <button type="button" id="theme-toggle" class="btn-icon" title="Cambia tema chiaro/scuro" aria-label="Cambia tema chiaro o scuro">
+        <span class="theme-icon-light" aria-hidden="true">🌙</span>
+        <span class="theme-icon-dark" aria-hidden="true">☀️</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="container cozy-container">
+    <!-- User Identity Bar -->
+    <section class="card card-elevated user-bar" aria-label="Identità utente">
+      <div class="user-bar-inner">
+        <label for="user-name-input" class="user-bar-label">
+          <span aria-hidden="true">👤</span> Il tuo nome
+        </label>
+        <div class="user-bar-input-wrap">
+          <input
+            type="text"
+            id="user-name-input"
+            class="input-text"
+            placeholder="Es. Mario, Giulia..."
+            maxlength="60"
+            autocomplete="given-name"
+            aria-describedby="user-name-hint"
+          >
+          <span id="user-name-hint" class="user-bar-hint">
+            Salvato solo sul tuo browser · Ogni modifica viene firmata con questo nome
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <div class="cozy-layout">
+      <!-- Sidebar: Date List -->
+      <aside class="card card-outlined dates-panel" aria-label="Elenco date ordini">
+        <div class="panel-header">
+          <h2 class="panel-title">📅 Date ordini</h2>
+          <button type="button" id="btn-new-order" class="btn btn-primary btn-sm">
+            + Nuova data
+          </button>
+        </div>
+
+        <div id="dates-list" class="dates-list" role="list">
+          <p class="empty-muted">Caricamento date…</p>
+        </div>
+      </aside>
+
+      <!-- Main Workspace: Selected Order -->
+      <section class="order-workspace" aria-label="Dettaglio ordine">
+        <!-- Empty state when no order selected -->
+        <div id="no-order-state" class="card card-outlined empty-workspace">
+          <div class="empty-emoji" aria-hidden="true">🍜</div>
+          <h2>Nessun ordine selezionato</h2>
+          <p class="empty-muted">
+            Seleziona una data dall'elenco oppure crea l'ordine di oggi per iniziare.
+          </p>
+          <button type="button" id="btn-start-today" class="btn btn-primary">
+            + Crea ordine di oggi
+          </button>
+        </div>
+
+        <!-- Active order view -->
+        <div id="active-order-view" class="active-order-view" hidden>
+          <!-- Order Header Card -->
+          <div class="card card-elevated order-header-card">
+            <div class="order-header-top">
+              <div class="order-title-block">
+                <div class="order-date-row">
+                  <span id="order-date-badge" class="chip chip-date"></span>
+                  <span id="order-status-badge" class="chip chip-status"></span>
+                </div>
+
+                <!-- Read mode title -->
+                <div id="order-title-display" class="order-title-display">
+                  <h2 id="order-title-text" class="order-title-heading"></h2>
+                  <button type="button" id="btn-edit-meta" class="btn btn-tonal btn-sm" title="Modifica titolo o link menu">
+                    ✏️ Modifica
+                  </button>
+                </div>
+
+                <div id="order-menu-display" class="order-menu-display" hidden></div>
+
+                <!-- Edit mode title & menu -->
+                <form id="order-meta-form" class="order-meta-form" hidden>
+                  <div class="meta-form-fields">
+                    <input
+                      type="text"
+                      id="edit-title-input"
+                      class="input-text"
+                      placeholder="Titolo ordine (es. Sushi da Sakura, Pizzeria Da Ciro...)"
+                      maxlength="120"
+                    >
+                    <input
+                      type="text"
+                      id="edit-menu-input"
+                      class="input-text"
+                      placeholder="Link al menu o telefono del locale (opzionale)"
+                      maxlength="500"
+                    >
+                  </div>
+                  <div class="meta-form-actions">
+                    <button type="submit" class="btn btn-primary btn-sm">Salva</button>
+                    <button type="button" id="btn-cancel-meta" class="btn btn-outlined btn-sm">Annulla</button>
+                  </div>
+                </form>
+              </div>
+
+              <div class="order-header-actions">
+                <button type="button" id="btn-copy-summary" class="btn btn-tonal btn-sm" title="Copia riepilogo per WhatsApp o telefono">
+                  📋 Copia riepilogo
+                </button>
+                <button type="button" id="btn-toggle-closed" class="btn btn-outlined btn-sm">
+                  🔒 Chiudi ordine
+                </button>
+              </div>
+            </div>
+
+            <!-- Participants & Quick Filter -->
+            <div class="participants-section">
+              <div class="participants-header">
+                <span class="participants-label">Partecipanti (clicca per filtrare):</span>
+                <span id="order-total-pill" class="total-pill">0 pz</span>
+              </div>
+              <div id="participants-chips" class="participants-chips" role="group" aria-label="Filtro rapido per persona"></div>
+            </div>
+          </div>
+
+          <!-- Add Product Form -->
+          <div id="add-item-card" class="card card-elevated add-item-card">
+            <form id="add-item-form" class="add-item-form" novalidate>
+              <div class="add-field add-field-product">
+                <label for="product-input">Prodotto / Numero piatto</label>
+                <input
+                  type="text"
+                  id="product-input"
+                  class="input-text"
+                  placeholder="Es. 14, Margherita, Ravioli al vapore..."
+                  required
+                  maxlength="120"
+                  autocomplete="off"
+                  data-error="product-error"
+                >
+                <div id="product-error" class="error-msg">Inserisci il nome o il numero del prodotto.</div>
+              </div>
+
+              <div class="add-field add-field-qty">
+                <label for="qty-input">Pezzi</label>
+                <input
+                  type="number"
+                  id="qty-input"
+                  class="input-text qty-input"
+                  value="1"
+                  min="1"
+                  max="999"
+                  step="1"
+                  required
+                  inputmode="numeric"
+                  data-error="qty-error"
+                >
+                <div id="qty-error" class="error-msg">Minimo 1 pezzo.</div>
+              </div>
+
+              <div class="add-field add-field-submit">
+                <button type="submit" id="btn-add-item" class="btn btn-primary btn-add">
+                  + Aggiungi
+                </button>
+              </div>
+            </form>
+            <div id="closed-banner" class="closed-banner" hidden>
+              🔒 Questo ordine è chiuso. Riaprilo dall'intestazione se devi aggiungere o togliere qualcosa.
+            </div>
+          </div>
+
+          <!-- Active Filter Banner -->
+          <div id="filter-banner" class="filter-banner" hidden>
+            <span id="filter-banner-text"></span>
+            <button type="button" id="btn-clear-filter" class="btn btn-tonal btn-sm">Mostra tutti</button>
+          </div>
+
+          <!-- Items List -->
+          <div class="card card-outlined items-card">
+            <div id="items-list" class="items-list" role="list"></div>
+          </div>
+
+          <!-- Audit Log -->
+          <details class="card card-outlined activity-card">
+            <summary class="activity-summary">
+              <span>🕒 Ultime modifiche</span>
+              <span id="activity-count" class="empty-muted"></span>
+            </summary>
+            <ul id="activity-list" class="activity-list"></ul>
+          </details>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Dialog: Create New Order Date -->
+  <dialog id="new-order-dialog" class="modal-dialog">
+    <form id="new-order-form" class="dialog-form" method="dialog">
+      <div class="dialog-header">
+        <h3>Nuovo ordine d'asporto</h3>
+        <button type="button" id="btn-close-dialog" class="btn-icon" aria-label="Chiudi">✕</button>
+      </div>
+
+      <div class="input-field">
+        <label for="new-order-date">Data</label>
+        <input type="date" id="new-order-date" class="input-text" required>
+      </div>
+
+      <div class="input-field">
+        <label for="new-order-title">Titolo (opzionale — modificabile da tutti)</label>
+        <input
+          type="text"
+          id="new-order-title"
+          class="input-text"
+          placeholder="Es. Sushi pranzo, Pizza del venerdì..."
+          maxlength="120"
+        >
+      </div>
+
+      <div class="input-field">
+        <label for="new-order-menu">Link menu o telefono locale (opzionale)</label>
+        <input
+          type="text"
+          id="new-order-menu"
+          class="input-text"
+          placeholder="Es. https://... oppure 02 1234567"
+          maxlength="500"
+        >
+      </div>
+
+      <div class="dialog-actions">
+        <button type="button" id="btn-cancel-dialog" class="btn btn-outlined">Annulla</button>
+        <button type="submit" class="btn btn-primary">Crea ordine</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Toast notification & accessible live region -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/static/js/app.js" defer></script>
+</body>
+</html>
